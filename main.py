@@ -6,6 +6,7 @@ import time
 from utils.parallel import analyze_all, benchmark_modes
 from utils.sentiment_analysis import count_stats
 from utils.storage import export_results, get_recent_runs, save_results
+from web import serve_ui
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -77,6 +78,27 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Show recent analysis runs stored in SQLite and exit.",
     )
+    parser.add_argument(
+        "--ui",
+        action="store_true",
+        help="Launch the interactive Web UI dashboard instead of running in CLI mode.",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host interface for --ui server (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Port for --ui server (default: 8000).",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open a browser tab when starting --ui.",
+    )
     return parser
 
 
@@ -143,6 +165,15 @@ def main(argv: list[str] | None = None) -> int:
     """Run the CLI workflow and return a process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.ui:
+        serve_ui(
+            host=args.host,
+            port=args.port,
+            db_path=args.db,
+            open_browser=not args.no_browser,
+        )
+        return 0
 
     if args.history:
         print_history(args.db)

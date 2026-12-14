@@ -1,6 +1,9 @@
 import csv
 import json
 import sqlite3
+import threading
+import urllib.error
+import urllib.request
 
 import pytest
 
@@ -15,6 +18,7 @@ from utils.sentiment_analysis import (
     tokenize,
 )
 from utils.storage import export_results, get_recent_runs, query_results, save_results
+from web import create_server
 
 
 def test_tokenize_removes_punctuation_and_preserves_hyphens():
@@ -168,3 +172,79 @@ def test_count_stats():
     assert paras == 2
     assert sents == 3
     assert words == 7
+
+
+def test_web_ui_and_rest_api(tmp_path, monkeypatch):
+    monkeypatch.setenv("PARALLEL_TEXT_QUIET_HTTP", "1")
+    db_file = tmp_path / "web_test.db"
+    server = create_server(host="127.0.0.1", port=0, db_path=str(db_file))
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{port}"
+
+    try:
+        # 1. HTML dashboard & health endpoint
+        with urllib.request.urlopen(f"{base}/") as resp:
+            assert resp.status == 200
+            html = resp.read().decode("utf-8")
+            assert "Parallel Text Sentiment Analyzer" in html
+
+        with urllib.request.urlopen(f"{base}/api/health") as resp:
+            assert json.loads(resp.read().decode("utf-8")) == {"status": "ok"}
+
+        # 2. Analyze custom text & persist to SQLite
+        req = urllib.request.Request(
+            f"{base}/api/analyze",
+            data=json.dumps({
+                "text": "This is wonderful!\nThis is not good.",
+                "mode": "sequential",
+                "workers": 1,
+                "save": True,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req) as resp:
+            analyzed = json.loads(resp.read().decode("utf-8"))
+        assert analyzed["run_id"] == 1
+        assert analyzed["summary"] == {"positive": 1, "negative": 1, "neutral": 0}
+
+        # 3. History, run lookup, and CSV/JSON export
+        with urllib.request.urlopen(f"{base}/api/history") as resp:
+            history = json.loads(resp.read().decode("utf-8"))
+        assert len(history["runs"]) == 1
+
+        with urllib.request.urlopen(f"{base}/api/runs/1") as resp:
+            run_data = json.loads(resp.read().decode("utf-8"))
+        assert len(run_data["results"]) == 2
+
+        with urllib.request.urlopen(f"{base}/api/export/1?format=csv") as resp:
+            csv_text = resp.read().decode("utf-8")
+        assert "paragraph_no,words,pos,neg,neu,score,label" in csv_text
+
+        # 4. Benchmark endpoint
+        bench_req = urllib.request.Request(
+            f"{base}/api/benchmark",
+            data=json.dumps({"text": "Wonderful day\nTerrible rain", "workers": 2}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(bench_req) as resp:
+            bench = json.loads(resp.read().decode("utf-8"))
+        assert [b["mode"] for b in bench["benchmark"]] == ["sequential", "thread", "process"]
+
+        # 5. Bad dataset request returns 400
+        bad_req = urllib.request.Request(
+            f"{base}/api/analyze",
+            data=json.dumps({"dataset": "../secret.txt"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(bad_req)
+        assert exc_info.value.code == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

@@ -116,12 +116,29 @@ def get_recent_runs(db_path: str = "results.db", limit: int = 10) -> list[dict]:
         conn.close()
 
 
+def get_run(db_path: str = "results.db", run_id: int | None = None) -> dict | None:
+    """Fetch metadata for a single run (defaults to the latest run)."""
+    if not Path(db_path).exists():
+        return None
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        _ensure_schema(conn)
+        if run_id is None:
+            row = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+        else:
+            row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        conn.close()
+
+
 def query_results(
     db_path: str = "results.db",
     *,
     run_id: int | None = None,
     label: str | None = None,
-    limit: int = 20,
+    limit: int | None = 20,
 ) -> list[dict]:
     """Query stored paragraph rows for a given run (defaults to latest run)."""
     if not Path(db_path).exists():
@@ -144,8 +161,10 @@ def query_results(
         if label is not None:
             sql += " AND label = ?"
             params.append(label)
-        sql += " ORDER BY paragraph_no ASC LIMIT ?"
-        params.append(limit)
+        sql += " ORDER BY paragraph_no ASC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
 
         rows = conn.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
