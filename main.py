@@ -85,14 +85,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--host",
-        default="127.0.0.1",
-        help="Host interface for --ui server (default: 127.0.0.1).",
+        default="0.0.0.0" if "PORT" in os.environ else "127.0.0.1",
+        help="Host interface for --ui server (default: 0.0.0.0 when PORT is set, else 127.0.0.1).",
     )
     parser.add_argument(
         "--port",
         type=int,
-        default=8000,
-        help="Port for --ui server (default: 8000).",
+        default=int(os.environ.get("PORT", "8000")),
+        help="Port for --ui server (default: $PORT or 8000).",
     )
     parser.add_argument(
         "--no-browser",

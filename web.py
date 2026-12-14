@@ -329,16 +329,18 @@ def create_server(
 
 
 def serve_ui(
-    host: str = "127.0.0.1",
-    port: int = 8000,
+    host: str | None = None,
+    port: int | None = None,
     db_path: str = "results.db",
     *,
     open_browser: bool = True,
 ) -> None:
     """Start the local Web UI server and block until interrupted."""
-    server = create_server(host=host, port=port, db_path=db_path)
+    resolved_port = port if port is not None else int(os.environ.get("PORT", "8000"))
+    resolved_host = host if host is not None else ("0.0.0.0" if "PORT" in os.environ else "127.0.0.1")
+    server = create_server(host=resolved_host, port=resolved_port, db_path=db_path)
     actual_port = server.server_address[1]
-    url = f"http://{host}:{actual_port}"
+    url = f"http://{resolved_host}:{actual_port}"
     print(f"Parallel Text Sentiment Analyzer UI running at {url}")
     print(f"SQLite history DB: {db_path} (Press Ctrl+C to stop)")
 
@@ -354,4 +356,4 @@ def serve_ui(
 
 
 if __name__ == "__main__":
-    serve_ui()
+    serve_ui(open_browser="PORT" not in os.environ)
